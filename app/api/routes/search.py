@@ -14,7 +14,7 @@ router = APIRouter(prefix="/search", tags=["search"])
 
 @router.get("", response_model=SearchResponse)
 async def global_search(
-    session: SessionDep, 
+    db: SessionDep, 
     session_guid: SessionGuidDep,
     query: str = Query(..., min_length=1, description="Search term for files and folders"),
     workspace_guid: Optional[str] = None,
@@ -32,7 +32,7 @@ async def global_search(
     
     if folder_guid:
         # If searching in specific folder, we first find the folder id
-        folder_res = await session.execute(select(Folder).where(Folder.guid == folder_guid))
+        folder_res = await db.execute(select(Folder).where(Folder.guid == folder_guid))
         target_folder = folder_res.scalar_one_or_none()
         if target_folder:
             # Filter by parent_id for folders and folder_id for files
@@ -41,7 +41,7 @@ async def global_search(
             deleted_files_query = deleted_files_query.where(File.folder_id == target_folder.id)
 
     if workspace_guid:
-        res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
+        res = await db.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
@@ -56,15 +56,15 @@ async def global_search(
         files_query = files_query.join(Workspace).where(Workspace.session_guid == session_guid)
         deleted_files_query = deleted_files_query.join(Workspace).where(Workspace.session_guid == session_guid)
 
-    folders_result = await session.execute(folders_query)
+    folders_result = await db.execute(folders_query)
     folders = folders_result.scalars().all()
     for f in folders:
         f.files_count = len(f.files)
     
-    files_result = await session.execute(files_query)
+    files_result = await db.execute(files_query)
     files = files_result.scalars().all()
     
-    deleted_files_result = await session.execute(deleted_files_query)
+    deleted_files_result = await db.execute(deleted_files_query)
     deleted_files = deleted_files_result.scalars().all()
 
     return SearchResponse(
@@ -75,7 +75,7 @@ async def global_search(
 
 @router.get("/favorites", response_model=SearchResponse)
 async def get_favorites(
-    session: SessionDep, 
+    db: SessionDep, 
     session_guid: SessionGuidDep,
     workspace_guid: Optional[str] = None
 ):
@@ -87,7 +87,7 @@ async def get_favorites(
     files_query = select(File).where(File.is_favorite == True, File.is_deleted == False)
 
     if workspace_guid:
-        res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
+        res = await db.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
@@ -99,12 +99,12 @@ async def get_favorites(
         folders_query = folders_query.join(Workspace).where(Workspace.session_guid == session_guid)
         files_query = files_query.join(Workspace).where(Workspace.session_guid == session_guid)
 
-    folders_result = await session.execute(folders_query)
+    folders_result = await db.execute(folders_query)
     folders = folders_result.scalars().all()
     for f in folders:
         f.files_count = len(f.files)
     
-    files_result = await session.execute(files_query)
+    files_result = await db.execute(files_query)
     files = files_result.scalars().all()
     return SearchResponse(
         folders=folders,
@@ -113,14 +113,14 @@ async def get_favorites(
 
 @router.get("/trash", response_model=SearchResponse)
 async def get_trash(
-    session: SessionDep, 
+    db: SessionDep, 
     session_guid: SessionGuidDep,
     workspace_guid: Optional[str] = None
 ):
     files_query = select(File).where(File.is_deleted == True)
     
     if workspace_guid:
-        res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
+        res = await db.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
@@ -130,7 +130,7 @@ async def get_trash(
     elif session_guid:
         files_query = files_query.join(Workspace).where(Workspace.session_guid == session_guid)
 
-    files_result = await session.execute(files_query)
+    files_result = await db.execute(files_query)
     files = files_result.scalars().all()
     return SearchResponse(
         folders=[],
@@ -140,12 +140,12 @@ async def get_trash(
 
 @router.delete("/trash/empty", status_code=204)
 async def empty_trash(
-    session: SessionDep, 
+    db: SessionDep, 
     session_guid: SessionGuidDep,
     workspace_guid: str
 ):
     # Find workspace
-    res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
+    res = await db.execute(select(Workspace).where(Workspace.guid == workspace_guid))
     workspace = res.scalar_one_or_none()
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
@@ -153,7 +153,7 @@ async def empty_trash(
     await check_workspace_access(workspace, session_guid)
     
     # Find all deleted files
-    files_res = await session.execute(
+    files_res = await db.execute(
         select(File).where(File.workspace_id == workspace.id, File.is_deleted == True)
     )
     files_to_delete = files_res.scalars().all()
@@ -164,7 +164,7 @@ async def empty_trash(
     # Delete physical files and records
     for file in files_to_delete:
         storage_path = file.storage_path
-        await session.delete(file)
+        await db.delete(file)
         
         # Best effort physical deletion
         if storage_path and os.path.exists(storage_path):
@@ -173,5 +173,5 @@ async def empty_trash(
             except OSError as e:
                 print(f"Error deleting physical file {storage_path}: {e}")
 
-    await session.commit()
+    await db.commit()
     return

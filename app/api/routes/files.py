@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse as FastAPIFileResponse
 router = APIRouter(prefix="/files", tags=["files"])
 
 async def _get_unique_file_name(
-    session,
+    db,
     name: str,
     folder_id: int | None,
     workspace_id: int,
@@ -34,7 +34,7 @@ async def _get_unique_file_name(
     if exclude_id is not None:
         q = q.where(File.id != exclude_id)
 
-    existing = {n.lower() for n in await session.scalars(q)}
+    existing = {n.lower() for n in await db.scalars(q)}
 
     if name.lower() not in existing:
         return name
@@ -49,7 +49,7 @@ async def _get_unique_file_name(
 
 @router.get("", response_model=List[FileResponse])
 async def list_files(
-    session: SessionDep, 
+    db: SessionDep, 
     session_guid: SessionGuidDep,
     folder_id: int | None = None, 
     workspace_guid: str | None = None
@@ -57,7 +57,7 @@ async def list_files(
     query = select(File).where(File.is_deleted == False)
     
     if workspace_guid:
-        res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
+        res = await db.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
@@ -69,20 +69,20 @@ async def list_files(
         query = query.where(File.folder_id == None)
     else:
         query = query.where(File.folder_id == folder_id)
-    result = await session.execute(query)
+    result = await db.execute(query)
     return result.scalars().all()
 
 
 @router.post("/upload", response_model=List[FileResponse], status_code=status.HTTP_201_CREATED)
 async def upload_files(
-    session: SessionDep,
+    db: SessionDep,
     session_guid: SessionGuidDep,
     files: List[UploadFile] = FastAPIFile(...),
     folder_guid: str | None = Form(None),
     workspace_guid: str | None = Form(None)
 ):  
     if workspace_guid:
-        res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
+        res = await db.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
@@ -93,7 +93,7 @@ async def upload_files(
         if session_guid:
             query = query.where(Workspace.session_guid == session_guid)
         
-        res = await session.execute(query.limit(1))
+        res = await db.execute(query.limit(1))
         workspace = res.scalar_one_or_none()
         
         if not workspace:
@@ -101,13 +101,13 @@ async def upload_files(
                 name="Default Workspace",
                 session_guid=session_guid
             )
-            session.add(workspace)
-            await session.flush()
+            db.add(workspace)
+            await db.flush()
         workspace_id = workspace.id
 
     folder_id = None
     if folder_guid:
-        res = await session.execute(select(Folder).where(Folder.guid == folder_guid))
+        res = await db.execute(select(Folder).where(Folder.guid == folder_guid))
         folder = res.scalar_one_or_none()
         if not folder:
             raise HTTPException(status_code=404, detail="Folder not found")
@@ -120,8 +120,8 @@ async def upload_files(
     for file in files:
         # Get unique name if already exists
         unique_name = await _get_unique_file_name(
-            session, 
-            file.filename, 
+            db,
+            file.filename,
             folder_id, 
             workspace_id
         )
@@ -142,22 +142,22 @@ async def upload_files(
             folder_id=folder_id,
             workspace_id=workspace_id
         )
-        session.add(new_file)
+        db.add(new_file)
         uploaded_files.append(new_file)
 
-    await session.commit()
+    await db.commit()
     for f in uploaded_files:
-        await session.refresh(f)
+        await db.refresh(f)
         
     return uploaded_files
 
 @router.get("/{guid}/download")
 async def download_file(
     guid: str,
-    session: SessionDep,
+    db: SessionDep,
     session_guid: SessionGuidDep
 ):
-    result = await session.execute(
+    result = await db.execute(
         select(File)
         .options(selectinload(File.workspace))
         .where(File.guid == guid)
@@ -181,10 +181,10 @@ async def download_file(
 async def update_file(
     guid: str,
     file_in: FileUpdate, 
-    session: SessionDep,
+    db: SessionDep,
     session_guid: SessionGuidDep
 ):
-    result = await session.execute(
+    result = await db.execute(
         select(File)
         .options(selectinload(File.workspace))
         .where(File.guid == guid)
@@ -197,24 +197,24 @@ async def update_file(
 
     if file_in.name is not None:
         file.name = await _get_unique_file_name(
-            session,
+            db,
             file_in.name,
             file.folder_id,
             file.workspace_id,
             exclude_id=file.id
         )
-    await session.commit()
-    await session.refresh(file)
+    await db.commit()
+    await db.refresh(file)
     return file
 
 @router.patch("/{guid}/favorite", response_model=FileResponse)
 async def toggle_favorite(
     guid: str,
     favorite_in: FileFavoriteToggle, 
-    session: SessionDep,
+    db: SessionDep,
     session_guid: SessionGuidDep
 ):
-    result = await session.execute(
+    result = await db.execute(
         select(File)
         .options(selectinload(File.workspace))
         .where(File.guid == guid)
@@ -226,17 +226,17 @@ async def toggle_favorite(
     await check_workspace_access(file.workspace, session_guid)
 
     file.is_favorite = favorite_in.is_favorite
-    await session.commit()
-    await session.refresh(file)
+    await db.commit()
+    await db.refresh(file)
     return file
 
 @router.delete("/{guid}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_file(
     guid: str,
-    session: SessionDep,
+    db: SessionDep,
     session_guid: SessionGuidDep
 ):
-    result = await session.execute(
+    result = await db.execute(
         select(File)
         .options(selectinload(File.workspace))
         .where(File.guid == guid)
@@ -248,16 +248,16 @@ async def delete_file(
     await check_workspace_access(file.workspace, session_guid)
 
     file.is_deleted = True
-    await session.commit()
+    await db.commit()
     return
 
 @router.delete("/{guid}/permanent", status_code=status.HTTP_204_NO_CONTENT)
 async def permanent_delete_file(
     guid: str,
-    session: SessionDep,
+    db: SessionDep,
     session_guid: SessionGuidDep
 ):
-    result = await session.execute(
+    result = await db.execute(
         select(File)
         .options(selectinload(File.workspace))
         .where(File.guid == guid)
@@ -269,8 +269,8 @@ async def permanent_delete_file(
     await check_workspace_access(file.workspace, session_guid)
 
     storage_path = file.storage_path
-    await session.delete(file)
-    await session.commit()
+    await db.delete(file)
+    await db.commit()
 
     if os.path.exists(storage_path):
         try:
@@ -282,10 +282,10 @@ async def permanent_delete_file(
 @router.post("/{guid}/restore", response_model=FileResponse)
 async def restore_file(
     guid: str,
-    session: SessionDep,
+    db: SessionDep,
     session_guid: SessionGuidDep
 ):
-    result = await session.execute(
+    result = await db.execute(
         select(File)
         .options(selectinload(File.workspace))
         .where(File.guid == guid)
@@ -297,6 +297,6 @@ async def restore_file(
     await check_workspace_access(file.workspace, session_guid)
 
     file.is_deleted = False
-    await session.commit()
-    await session.refresh(file)
+    await db.commit()
+    await db.refresh(file)
     return file
