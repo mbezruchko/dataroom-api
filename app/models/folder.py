@@ -1,10 +1,12 @@
 import uuid
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import String, Integer, ForeignKey, DateTime, Boolean, func
+from sqlalchemy import String, ForeignKey, DateTime, Boolean, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+from app.models.workspace import Workspace
+from app.models.file import File
 
 class Folder(Base):
     __tablename__ = "folders"
@@ -17,7 +19,7 @@ class Folder(Base):
     is_favorite: Mapped[bool]     = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime]  = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime]  = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    
+
     workspace: Mapped["Workspace"] = relationship("Workspace", back_populates="folders")
     parent: Mapped[Optional["Folder"]] = relationship(
         "Folder",
@@ -34,3 +36,5 @@ class Folder(Base):
         back_populates="folder",
         cascade="all, delete-orphan"
     )
+
+    files_count: int = 0

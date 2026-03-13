@@ -24,7 +24,7 @@ async def _get_unique_file_name(
 ) -> str:
     # Separate name and extension
     base_name, extension = os.path.splitext(name)
-    
+
     q = select(File.name).where(
         File.name.ilike(f"{base_name}%"),
         File.folder_id == folder_id,
@@ -49,19 +49,19 @@ async def _get_unique_file_name(
 
 @router.get("", response_model=List[FileResponse])
 async def list_files(
-    session: SessionDep, 
+    session: SessionDep,
     session_guid: SessionGuidDep,
-    folder_id: int | None = None, 
+    folder_id: int | None = None,
     workspace_guid: str | None = None
 ):
     query = select(File).where(File.is_deleted == False)
-    
+
     if workspace_guid:
         res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
-        
+
         await check_workspace_access(workspace, session_guid)
         query = query.where(File.workspace_id == workspace.id)
 
@@ -80,7 +80,7 @@ async def upload_files(
     files: List[UploadFile] = FastAPIFile(...),
     folder_guid: str | None = Form(None),
     workspace_guid: str | None = Form(None)
-):  
+):
     if workspace_guid:
         res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
@@ -92,10 +92,10 @@ async def upload_files(
         query = select(Workspace)
         if session_guid:
             query = query.where(Workspace.session_guid == session_guid)
-        
+
         res = await session.execute(query.limit(1))
         workspace = res.scalar_one_or_none()
-        
+
         if not workspace:
             workspace = Workspace(
                 name="Default Workspace",
@@ -114,18 +114,18 @@ async def upload_files(
         folder_id = folder.id
 
     uploaded_files = []
-    
+
     os.makedirs(settings.STORAGE_PATH, exist_ok=True)
 
     for file in files:
         # Get unique name if already exists
         unique_name = await _get_unique_file_name(
-            session, 
-            file.filename, 
-            folder_id, 
+            session,
+            file.filename,
+            folder_id,
             workspace_id
         )
-        
+
         file_guid = str(uuid.uuid4())
         file_extension = os.path.splitext(file.filename)[1]
         storage_filename = f"{file_guid}{file_extension}"
@@ -148,7 +148,7 @@ async def upload_files(
     await session.commit()
     for f in uploaded_files:
         await session.refresh(f)
-        
+
     return uploaded_files
 
 @router.get("/{guid}/download")
@@ -165,12 +165,12 @@ async def download_file(
     file = result.scalar_one_or_none()
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
-    
+
     await check_workspace_access(file.workspace, session_guid)
 
     if not os.path.exists(file.storage_path):
         raise HTTPException(status_code=404, detail="Physical file not found")
-    
+
     return FastAPIFileResponse(
         path=file.storage_path,
         filename=file.name,
@@ -180,7 +180,7 @@ async def download_file(
 @router.patch("/{guid}", response_model=FileResponse)
 async def update_file(
     guid: str,
-    file_in: FileUpdate, 
+    file_in: FileUpdate,
     session: SessionDep,
     session_guid: SessionGuidDep
 ):
@@ -192,7 +192,7 @@ async def update_file(
     file = result.scalar_one_or_none()
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
-    
+
     await check_workspace_access(file.workspace, session_guid)
 
     if file_in.name is not None:
@@ -210,7 +210,7 @@ async def update_file(
 @router.patch("/{guid}/favorite", response_model=FileResponse)
 async def toggle_favorite(
     guid: str,
-    favorite_in: FileFavoriteToggle, 
+    favorite_in: FileFavoriteToggle,
     session: SessionDep,
     session_guid: SessionGuidDep
 ):
@@ -222,7 +222,7 @@ async def toggle_favorite(
     file = result.scalar_one_or_none()
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
-    
+
     await check_workspace_access(file.workspace, session_guid)
 
     file.is_favorite = favorite_in.is_favorite
@@ -244,7 +244,7 @@ async def delete_file(
     file = result.scalar_one_or_none()
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
-    
+
     await check_workspace_access(file.workspace, session_guid)
 
     file.is_deleted = True
@@ -265,7 +265,7 @@ async def permanent_delete_file(
     file = result.scalar_one_or_none()
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
-    
+
     await check_workspace_access(file.workspace, session_guid)
 
     storage_path = file.storage_path
@@ -293,7 +293,7 @@ async def restore_file(
     file = result.scalar_one_or_none()
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
-    
+
     await check_workspace_access(file.workspace, session_guid)
 
     file.is_deleted = False

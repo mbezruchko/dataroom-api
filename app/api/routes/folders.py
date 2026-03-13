@@ -47,7 +47,7 @@ async def _get_unique_folder_name(
 
 @router.post("", response_model=FolderResponseMinimal, status_code=status.HTTP_201_CREATED)
 async def create_folder(
-    folder_in: FolderCreate, 
+    folder_in: FolderCreate,
     session: SessionDep,
     session_guid: SessionGuidDep
 ):
@@ -62,10 +62,10 @@ async def create_folder(
         query = select(Workspace)
         if session_guid:
             query = query.where(Workspace.session_guid == session_guid)
-        
+
         res = await session.execute(query.limit(1))
         workspace = res.scalar_one_or_none()
-        
+
         if not workspace:
             workspace = Workspace(
                 name="Default Workspace",
@@ -102,7 +102,7 @@ async def create_folder(
 
 @router.get("", response_model=List[FolderResponseMinimal])
 async def list_root_folders(
-    session: SessionDep, 
+    session: SessionDep,
     workspace_guid: str | None = None,
     session_guid: SessionGuidDep = None
 ):
@@ -111,7 +111,7 @@ async def list_root_folders(
         .options(selectinload(Folder.files.and_(File.is_deleted == False)))
         .where(Folder.parent_id == None)
     )
-    
+
     if workspace_guid:
         res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
@@ -130,7 +130,7 @@ async def list_root_folders(
 
 @router.get("/{guid}", response_model=FolderResponseDetailed)
 async def get_folder(
-    guid: str, 
+    guid: str,
     session: SessionDep,
     session_guid: SessionGuidDep
 ):
@@ -169,7 +169,7 @@ async def get_folder_path(
     folder = result.scalar_one_or_none()
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
-    
+
     await check_workspace_access(folder.workspace, session_guid)
 
     path = []
@@ -188,7 +188,7 @@ async def get_folder_path(
 @router.patch("/{guid}", response_model=FolderResponseMinimal)
 async def rename_folder(
     guid: str,
-    folder_in: FolderRename, 
+    folder_in: FolderRename,
     session: SessionDep,
     session_guid: SessionGuidDep
 ):
@@ -200,7 +200,7 @@ async def rename_folder(
     folder = result.scalar_one_or_none()
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
-    
+
     await check_workspace_access(folder.workspace, session_guid)
 
     folder.name = await _get_unique_folder_name(
@@ -213,7 +213,7 @@ async def rename_folder(
 @router.patch("/{guid}/favorite", response_model=FolderResponseMinimal)
 async def toggle_favorite(
     guid: str,
-    favorite_in: FolderFavoriteToggle, 
+    favorite_in: FolderFavoriteToggle,
     session: SessionDep,
     session_guid: SessionGuidDep
 ):
@@ -225,7 +225,7 @@ async def toggle_favorite(
     folder = result.scalar_one_or_none()
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
-    
+
     await check_workspace_access(folder.workspace, session_guid)
 
     folder.is_favorite = favorite_in.is_favorite
@@ -247,7 +247,7 @@ async def delete_folder(
     folder = result.scalar_one_or_none()
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
-    
+
     await check_workspace_access(folder.workspace, session_guid)
 
     async def process_folder_files(current_id: int):
@@ -260,7 +260,7 @@ async def delete_folder(
         children = res.scalars().all()
         for child in children:
             await process_folder_files(child.id)
-            
+
     await process_folder_files(folder.id)
     await session.delete(folder)
     await session.commit()

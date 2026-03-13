@@ -14,14 +14,14 @@ router = APIRouter(prefix="/search", tags=["search"])
 
 @router.get("", response_model=SearchResponse)
 async def global_search(
-    session: SessionDep, 
+    session: SessionDep,
     session_guid: SessionGuidDep,
     query: str = Query(..., min_length=1, description="Search term for files and folders"),
     workspace_guid: Optional[str] = None,
     folder_guid: Optional[str] = None
 ):
     search_term = f"%{query}%"
-    
+
     folders_query = (
         select(Folder)
         .options(selectinload(Folder.files.and_(File.is_deleted == False)))
@@ -29,7 +29,7 @@ async def global_search(
     )
     files_query = select(File).where(File.name.ilike(search_term), File.is_deleted == False)
     deleted_files_query = select(File).where(File.name.ilike(search_term), File.is_deleted == True)
-    
+
     if folder_guid:
         # If searching in specific folder, we first find the folder id
         folder_res = await session.execute(select(Folder).where(Folder.guid == folder_guid))
@@ -45,9 +45,9 @@ async def global_search(
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
-        
+
         await check_workspace_access(workspace, session_guid)
-        
+
         folders_query = folders_query.where(Folder.workspace_id == workspace.id)
         files_query = files_query.where(File.workspace_id == workspace.id)
         deleted_files_query = deleted_files_query.where(File.workspace_id == workspace.id)
@@ -60,10 +60,10 @@ async def global_search(
     folders = folders_result.scalars().all()
     for f in folders:
         f.files_count = len(f.files)
-    
+
     files_result = await session.execute(files_query)
     files = files_result.scalars().all()
-    
+
     deleted_files_result = await session.execute(deleted_files_query)
     deleted_files = deleted_files_result.scalars().all()
 
@@ -75,7 +75,7 @@ async def global_search(
 
 @router.get("/favorites", response_model=SearchResponse)
 async def get_favorites(
-    session: SessionDep, 
+    session: SessionDep,
     session_guid: SessionGuidDep,
     workspace_guid: Optional[str] = None
 ):
@@ -91,7 +91,7 @@ async def get_favorites(
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
-        
+
         await check_workspace_access(workspace, session_guid)
         folders_query = folders_query.where(Folder.workspace_id == workspace.id)
         files_query = files_query.where(File.workspace_id == workspace.id)
@@ -103,7 +103,7 @@ async def get_favorites(
     folders = folders_result.scalars().all()
     for f in folders:
         f.files_count = len(f.files)
-    
+
     files_result = await session.execute(files_query)
     files = files_result.scalars().all()
     return SearchResponse(
@@ -113,18 +113,18 @@ async def get_favorites(
 
 @router.get("/trash", response_model=SearchResponse)
 async def get_trash(
-    session: SessionDep, 
+    session: SessionDep,
     session_guid: SessionGuidDep,
     workspace_guid: Optional[str] = None
 ):
     files_query = select(File).where(File.is_deleted == True)
-    
+
     if workspace_guid:
         res = await session.execute(select(Workspace).where(Workspace.guid == workspace_guid))
         workspace = res.scalar_one_or_none()
         if not workspace:
             raise HTTPException(status_code=404, detail="Workspace not found")
-            
+
         await check_workspace_access(workspace, session_guid)
         files_query = files_query.where(File.workspace_id == workspace.id)
     elif session_guid:
@@ -140,7 +140,7 @@ async def get_trash(
 
 @router.delete("/trash/empty", status_code=204)
 async def empty_trash(
-    session: SessionDep, 
+    session: SessionDep,
     session_guid: SessionGuidDep,
     workspace_guid: str
 ):
@@ -149,15 +149,15 @@ async def empty_trash(
     workspace = res.scalar_one_or_none()
     if not workspace:
         raise HTTPException(status_code=404, detail="Workspace not found")
-        
+
     await check_workspace_access(workspace, session_guid)
-    
+
     # Find all deleted files
     files_res = await session.execute(
         select(File).where(File.workspace_id == workspace.id, File.is_deleted == True)
     )
     files_to_delete = files_res.scalars().all()
-    
+
     if not files_to_delete:
         return
 
@@ -165,7 +165,7 @@ async def empty_trash(
     for file in files_to_delete:
         storage_path = file.storage_path
         await session.delete(file)
-        
+
         # Best effort physical deletion
         if storage_path and os.path.exists(storage_path):
             try:

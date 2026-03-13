@@ -1,9 +1,11 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import String, Integer, ForeignKey, DateTime, Boolean, BigInteger, Text, func
+from sqlalchemy import String, ForeignKey, DateTime, Boolean, BigInteger, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+from app.models.folder import Folder
+from app.models.workspace import Workspace
 
 class File(Base):
     __tablename__ = "files"
@@ -23,3 +25,5 @@ class File(Base):
 
     folder: Mapped["Folder"]         = relationship("Folder", back_populates="files")
     workspace: Mapped["Workspace"]   = relationship("Workspace", back_populates="files")
+
+    filename: str = ''
